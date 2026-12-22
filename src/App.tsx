@@ -31,7 +31,9 @@ import {
   Info,
   Sparkles,
   Copy,
-  SlidersHorizontal
+  SlidersHorizontal,
+  Newspaper,
+  ArrowDownRight
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -66,6 +68,7 @@ export interface ContentBlock {
   contentUrl?: string;
   issueCategory: string;
   keywords: string[];
+  isJournalistOrNewsMedia: boolean; // Explicit press/newsroom classification tag
 }
 
 export interface GlobalFilters {
@@ -82,6 +85,7 @@ export interface TableLocalFilters {
   legislation: string;
   fromDate: string;
   toDate: string;
+  journalistsOnly: boolean;
 }
 
 type SortField =
@@ -372,7 +376,8 @@ function buildIllustrativeDataset(): ContentBlock[] {
       sourceUrl: 'https://freespeech.sflc.in/content-block',
       contentUrl: 'https://youtube.com/watch?v=wb-civic-2026',
       issueCategory: 'Civic Protest & Assembly Coverage Restrictions',
-      keywords: ['Annapurna Bhandar', 'Protest', 'Government', 'Blocked', 'Public Order']
+      keywords: ['Annapurna Bhandar', 'Protest', 'Government', 'Blocked', 'Public Order'],
+      isJournalistOrNewsMedia: false
     },
     {
       platform: 'X / Twitter',
@@ -386,7 +391,8 @@ function buildIllustrativeDataset(): ContentBlock[] {
       sourceUrl: 'https://freespeech.sflc.in/content-block',
       contentUrl: 'https://x.com/civic_watchdog_in',
       issueCategory: 'Takedown Notices to Digital Rights & News Outlets',
-      keywords: ['Digital Rights', 'Notice', 'Safe Harbour', 'Restricted', 'Social Media']
+      keywords: ['Digital Rights', 'Notice', 'Safe Harbour', 'Restricted', 'Social Media'],
+      isJournalistOrNewsMedia: true
     },
     {
       platform: 'Instagram',
@@ -400,7 +406,8 @@ function buildIllustrativeDataset(): ContentBlock[] {
       sourceUrl: 'https://freespeech.sflc.in/content-block',
       contentUrl: 'https://instagram.com/p/C9xWBNotice26',
       issueCategory: 'Electoral & Synthetic Media Blocking Directives',
-      keywords: ['Election Commission', 'BJP', 'Notice', 'Restricted', 'Content']
+      keywords: ['Election Commission', 'BJP', 'Notice', 'Restricted', 'Content'],
+      isJournalistOrNewsMedia: false
     },
     {
       platform: 'Facebook',
@@ -414,7 +421,8 @@ function buildIllustrativeDataset(): ContentBlock[] {
       sourceUrl: 'https://freespeech.sflc.in/content-block',
       contentUrl: 'https://facebook.com/groups/bengal-civic-forum',
       issueCategory: 'Expedited State Police Cyber Cell Removal Orders',
-      keywords: ['Police', 'Public Order', 'Blocked', 'Social Media', 'Government']
+      keywords: ['Police', 'Public Order', 'Blocked', 'Social Media', 'Government'],
+      isJournalistOrNewsMedia: false
     },
     {
       platform: 'YouTube',
@@ -428,7 +436,8 @@ function buildIllustrativeDataset(): ContentBlock[] {
       sourceUrl: 'https://freespeech.sflc.in/content-block',
       contentUrl: 'https://youtube.com/@RegionalPulseNewsIN',
       issueCategory: 'Takedown Notices to Digital Rights & News Outlets',
-      keywords: ['Notice', 'Restricted', 'Social Media', 'Blocked']
+      keywords: ['Notice', 'Restricted', 'Social Media', 'Blocked', 'Journalist'],
+      isJournalistOrNewsMedia: true
     }
   ];
 
@@ -487,11 +496,25 @@ function buildIllustrativeDataset(): ContentBlock[] {
           ? `${platform.toLowerCase().replace(/[^a-z]/g, '')}.com/post/${year}-${orderNo}`
           : `https://news-portal-${orderNo}.in/article/${year}`;
 
+      const kwList = Array.from(kwSet);
+      const isJournalistOrNewsMedia =
+        issue.category === 'Takedown Notices to Digital Rights & News Outlets' ||
+        contentType === 'url' ||
+        kwList.some((k) =>
+          ['journalist', 'news portal', 'broadcast channel', 'regional news'].includes(
+            k.toLowerCase()
+          )
+        );
+
       const description = `${
         contentType === 'account'
-          ? 'Withholding of user account'
+          ? isJournalistOrNewsMedia
+            ? 'Withholding of journalist or news media account'
+            : 'Withholding of user account'
           : contentType === 'url'
-          ? 'ISP and platform-level URL block'
+          ? 'ISP and platform-level news URL block'
+          : isJournalistOrNewsMedia
+          ? 'Removal of newsroom or journalist report post'
           : 'Removal of specific social media post'
       } in ${st} under ${legislation.join(' & ')}. ${issue.desc}`;
 
@@ -508,7 +531,8 @@ function buildIllustrativeDataset(): ContentBlock[] {
         sourceUrl: 'https://freespeech.sflc.in/content-block',
         contentUrl: contentType === 'url' ? handlePrefix : `https://example.org/${handlePrefix}`,
         issueCategory: issue.category,
-        keywords: Array.from(kwSet)
+        keywords: kwList,
+        isJournalistOrNewsMedia
       });
     }
   });
@@ -1474,7 +1498,8 @@ export default function App() {
     contentType: 'all',
     legislation: 'All Legislation',
     fromDate: '',
-    toDate: ''
+    toDate: '',
+    journalistsOnly: false
   });
   const [sortField, setSortField] = useState<SortField>('reportedDate');
   const [sortDir, setSortDir] = useState<'asc' | 'desc'>('desc');
@@ -1507,7 +1532,8 @@ export default function App() {
     reportedDate: '2026-12-17',
     title: '',
     sourceLabel: '',
-    description: ''
+    description: '',
+    isJournalistOrNewsMedia: false
   });
 
   const stateDropdownRef = useRef<HTMLDivElement>(null);
@@ -1962,10 +1988,16 @@ export default function App() {
      DOCUMENTED RECORDS TABLE (LOCAL FILTERS + SORTING + PAGINATION)
      -------------------------------------------------------------------------- */
 
+  const journalistMediaCount = useMemo(
+    () => globalFilteredRecords.filter((r) => r.isJournalistOrNewsMedia).length,
+    [globalFilteredRecords]
+  );
+
   const tableLegislationCounts = useMemo(() => {
     const map: Record<string, number> = {};
     LEGISLATIONS.forEach((l) => (map[l] = 0));
     globalFilteredRecords.forEach((r) => {
+      if (tableFilters.journalistsOnly && !r.isJournalistOrNewsMedia) return;
       if (tableFilters.contentType !== 'all' && r.contentType !== tableFilters.contentType) return;
       if (tableFilters.fromDate && r.reportedDate < tableFilters.fromDate) return;
       if (tableFilters.toDate && r.reportedDate > tableFilters.toDate) return;
@@ -1974,11 +2006,20 @@ export default function App() {
       });
     });
     return map;
-  }, [globalFilteredRecords, tableFilters.contentType, tableFilters.fromDate, tableFilters.toDate]);
+  }, [
+    globalFilteredRecords,
+    tableFilters.journalistsOnly,
+    tableFilters.contentType,
+    tableFilters.fromDate,
+    tableFilters.toDate
+  ]);
 
   const tableFilteredRecords = useMemo(() => {
     const q = tableFilters.search.trim().toLowerCase();
     const filtered = globalFilteredRecords.filter((r) => {
+      if (tableFilters.journalistsOnly && !r.isJournalistOrNewsMedia) {
+        return false;
+      }
       if (tableFilters.contentType !== 'all' && r.contentType !== tableFilters.contentType) {
         return false;
       }
@@ -1991,7 +2032,7 @@ export default function App() {
       if (tableFilters.fromDate && r.reportedDate < tableFilters.fromDate) return false;
       if (tableFilters.toDate && r.reportedDate > tableFilters.toDate) return false;
       if (q) {
-        const hay = `${r.id} ${r.platform} ${r.title} ${r.sourceLabel} ${r.description} ${r.legislation.join(' ')} ${r.state || ''} ${r.keywords.join(' ')}`.toLowerCase();
+        const hay = `${r.id} ${r.platform} ${r.title} ${r.sourceLabel} ${r.description} ${r.legislation.join(' ')} ${r.state || ''} ${r.keywords.join(' ')} ${r.isJournalistOrNewsMedia ? 'journalists news media press' : ''}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
@@ -2027,10 +2068,21 @@ export default function App() {
       contentType: 'all',
       legislation: 'All Legislation',
       fromDate: '',
-      toDate: ''
+      toDate: '',
+      journalistsOnly: false
     });
     setPage(1);
     showToast('Table filters reset');
+  };
+
+  const jumpToJournalistsTable = () => {
+    setTableFilters((prev) => ({
+      ...prev,
+      journalistsOnly: true
+    }));
+    setPage(1);
+    recordsSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    showToast('Filtered table to Journalists & News Media restrictions');
   };
 
   const exportCsv = () => {
@@ -2044,7 +2096,8 @@ export default function App() {
       'Description',
       'Legislation / Provision',
       'State / UT',
-      'Content Type'
+      'Content Type',
+      'Journalists & News Media'
     ];
     const rows = tableFilteredRecords.map((r, idx) =>
       [
@@ -2057,7 +2110,8 @@ export default function App() {
         r.description,
         r.legislation.join('; '),
         r.state || 'Unspecified',
-        r.contentType
+        r.contentType,
+        r.isJournalistOrNewsMedia ? 'Yes' : 'No'
       ]
         .map((cell) => `"${String(cell).replace(/"/g, '""')}"`)
         .join(',')
@@ -2091,12 +2145,23 @@ export default function App() {
       description: reportForm.description.trim(),
       sourceLabel: reportForm.sourceLabel.trim(),
       sourceUrl: 'https://freespeech.sflc.in/content-block',
-      issueCategory: 'Takedown Notices to Digital Rights & News Outlets',
-      keywords: ['Notice', 'Restricted', 'Community Report', reportForm.platform]
+      issueCategory: reportForm.isJournalistOrNewsMedia
+        ? 'Takedown Notices to Digital Rights & News Outlets'
+        : 'Expedited State Police Cyber Cell Removal Orders',
+      keywords: reportForm.isJournalistOrNewsMedia
+        ? ['Journalist', 'News', 'Notice', 'Restricted', reportForm.platform]
+        : ['Notice', 'Restricted', 'Community Report', reportForm.platform],
+      isJournalistOrNewsMedia: reportForm.isJournalistOrNewsMedia
     };
     setRecords((prev) => [newRecord, ...prev]);
     setReportModalOpen(false);
-    setReportForm((prev) => ({ ...prev, title: '', sourceLabel: '', description: '' }));
+    setReportForm((prev) => ({
+      ...prev,
+      title: '',
+      sourceLabel: '',
+      description: '',
+      isJournalistOrNewsMedia: false
+    }));
     setPage(1);
     showToast(`Added ${newRecord.id} to documented records`);
   };
@@ -2308,19 +2373,43 @@ export default function App() {
           ==================================================================== */}
       <main id="top" className="flex-1 w-full max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-10 pt-6 pb-8 space-y-6">
         {/* 3. PAGE INTRODUCTION */}
-        <section aria-labelledby="page-heading">
-          <h2
-            id="page-heading"
-            className="font-editorial text-2xl sm:text-[32px] font-black text-[#121417] leading-tight tracking-tight"
+        <section
+          aria-labelledby="page-heading"
+          className="flex flex-col md:flex-row md:items-end justify-between gap-4"
+        >
+          <div>
+            <h2
+              id="page-heading"
+              className="font-editorial text-2xl sm:text-[32px] font-black text-[#121417] leading-tight tracking-tight"
+            >
+              Content blocking in India
+            </h2>
+            <p className="mt-1.5 text-sm sm:text-[15px] text-[#454A50] max-w-2xl">
+              A public tracker of content blocks in India, across platforms, laws and time periods.
+            </p>
+            <p className="mt-1 text-xs text-[#5F646B]">
+              Illustrative prototype data — verify figures and records before publication
+            </p>
+          </div>
+
+          {/* Dedicated Quick-Jump to Journalists & News Media Records */}
+          <button
+            type="button"
+            onClick={jumpToJournalistsTable}
+            className="self-start md:self-auto group inline-flex items-center gap-2.5 px-4 py-2.5 rounded-lg border border-[#195CA5] bg-[#D0CFC6] hover:bg-[#195CA5] text-[#121417] hover:text-white transition-colors shadow-sm focus:outline-none focus:ring-2 focus:ring-[#195CA5] focus:ring-offset-2 focus:ring-offset-[#E1E0D8]"
           >
-            Content blocking in India
-          </h2>
-          <p className="mt-1.5 text-sm sm:text-[15px] text-[#454A50] max-w-2xl">
-            A public tracker of content blocks in India, across platforms, laws and time periods.
-          </p>
-          <p className="mt-1 text-xs text-[#5F646B]">
-            Illustrative prototype data — verify figures and records before publication
-          </p>
+            <Newspaper size={16} className="text-[#195CA5] group-hover:text-white shrink-0" />
+            <span className="text-xs sm:text-[13px] font-bold tracking-tight">
+              Journalists &amp; News Media
+            </span>
+            <span className="font-mono-num text-[11px] font-semibold px-1.5 py-0.5 rounded bg-[#195CA5] text-white group-hover:bg-white/20">
+              {fmtNum(journalistMediaCount)}
+            </span>
+            <ArrowDownRight
+              size={15}
+              className="text-[#195CA5] group-hover:text-white transition-transform group-hover:translate-x-0.5 group-hover:translate-y-0.5 shrink-0"
+            />
+          </button>
         </section>
 
         {/* ==================================================================
@@ -3329,7 +3418,7 @@ export default function App() {
           {/* Dark Table Toolbar */}
           <div className="p-4 sm:p-5 border-b border-[#3A3A3A] space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-3">
+              <div className="flex flex-wrap items-center gap-3">
                 <h3
                   id="records-heading"
                   className="font-editorial text-lg sm:text-xl font-bold text-[#F2F1EC]"
@@ -3339,6 +3428,31 @@ export default function App() {
                 <span className="font-mono-num text-xs font-semibold px-2.5 py-0.5 rounded bg-[#363636] text-[#B8D4F5] border border-[#4D4D4D]">
                   {fmtNum(tableFilteredRecords.length)} matching
                 </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTableFilters((f) => ({ ...f, journalistsOnly: !f.journalistsOnly }));
+                    setPage(1);
+                  }}
+                  aria-pressed={tableFilters.journalistsOnly}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1 rounded border text-xs font-semibold transition-colors focus:outline-none focus:ring-2 focus:ring-[#195CA5] ${
+                    tableFilters.journalistsOnly
+                      ? 'bg-[#195CA5] border-[#3B82F6] text-white'
+                      : 'bg-[#2E2E2E] border-[#4D4D4D] text-[#E1E0D8] hover:bg-[#3A3A3A]'
+                  }`}
+                >
+                  <Newspaper size={13} />
+                  <span>Journalists &amp; News Media</span>
+                  <span
+                    className={`font-mono-num text-[10.5px] px-1.5 py-0.2 rounded ${
+                      tableFilters.journalistsOnly
+                        ? 'bg-white/20 text-white'
+                        : 'bg-[#3D3D3D] text-[#B8D4F5]'
+                    }`}
+                  >
+                    {fmtNum(journalistMediaCount)}
+                  </span>
+                </button>
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
@@ -3360,6 +3474,31 @@ export default function App() {
                 </button>
               </div>
             </div>
+
+            {/* Active Journalists & News Media Banner */}
+            {tableFilters.journalistsOnly && (
+              <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2 rounded border border-[#2C6FB8] bg-[#19334F] text-xs text-[#E8F1FB]">
+                <div className="flex items-center gap-2">
+                  <Newspaper size={14} className="text-[#7EB4E2] shrink-0" />
+                  <span>
+                    Showing content restrictions specifically tagged for{' '}
+                    <strong className="text-white">Journalists &amp; News Media</strong> (reporters,
+                    newsrooms, broadcast channels, and news portals).
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTableFilters((f) => ({ ...f, journalistsOnly: false }));
+                    setPage(1);
+                  }}
+                  className="inline-flex items-center gap-1 text-[#9CC7F0] hover:text-white font-semibold whitespace-nowrap"
+                >
+                  <X size={13} />
+                  Show all records
+                </button>
+              </div>
+            )}
 
             {/* Local Table Filters Row */}
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-12 gap-2.5">
@@ -3569,13 +3708,21 @@ export default function App() {
                           <p className="truncate text-[#454A50]" title={rec.description}>
                             {rec.description}
                           </p>
-                          <button
-                            type="button"
-                            onClick={() => setInspectedRecord(rec)}
-                            className="text-[11px] font-semibold text-[#195CA5] hover:underline mt-0.5"
-                          >
-                            View details
-                          </button>
+                          <div className="mt-1 flex flex-wrap items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setInspectedRecord(rec)}
+                              className="text-[11px] font-semibold text-[#195CA5] hover:underline"
+                            >
+                              View details
+                            </button>
+                            {rec.isJournalistOrNewsMedia && (
+                              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#DCE8F6] border border-[#AFC8E4] text-[#195CA5] text-[10px] font-bold">
+                                <Newspaper size={10} />
+                                Journalists &amp; News Media
+                              </span>
+                            )}
+                          </div>
                         </td>
                         <td className="px-3.5 py-3">
                           <div className="flex flex-wrap gap-1">
@@ -3982,6 +4129,20 @@ export default function App() {
                 />
               </div>
 
+              <label className="flex items-center gap-2.5 pt-1 cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={reportForm.isJournalistOrNewsMedia}
+                  onChange={(e) =>
+                    setReportForm((f) => ({ ...f, isJournalistOrNewsMedia: e.target.checked }))
+                  }
+                  className="w-4 h-4 rounded border-[#8E8D84] accent-[#195CA5]"
+                />
+                <span className="text-xs font-semibold text-[#121417]">
+                  Mark as affecting Journalists &amp; News Media (reporter, newsroom, or news portal)
+                </span>
+              </label>
+
               <div className="flex justify-end gap-2 pt-2">
                 <button
                   type="button"
@@ -4079,6 +4240,12 @@ export default function App() {
                 <span className="px-2 py-0.5 rounded bg-[#B8B7AE] text-[#121417] text-xs font-mono-num uppercase font-semibold">
                   {inspectedRecord.contentType}
                 </span>
+                {inspectedRecord.isJournalistOrNewsMedia && (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#DCE8F6] border border-[#AFC8E4] text-[#195CA5] text-xs font-bold">
+                    <Newspaper size={12} />
+                    Journalists &amp; News Media
+                  </span>
+                )}
               </div>
 
               <div className="flex justify-end gap-2 pt-2 border-t border-[#B1B0A7]">
